@@ -1,0 +1,73 @@
+name: Build and Release Windows Portable
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Run unit tests
+        run: go test -v ./...
+
+      - name: Determine release version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Windows amd64 executable
+        run: |
+          mkdir -p dist
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/VeloxBooster.exe .
+
+      - name: Download official sing-box Windows amd64 core and package Portable + Lite ZIPs
+        run: |
+          SB_TAG=$(curl -sH "User-Agent: VeloxBooster" https://api.github.com/repos/SagerNet/sing-box/releases/latest | jq -r .tag_name)
+          SB_VER="${SB_TAG#v}"
+          echo "Bundling sing-box ${SB_TAG}"
+          curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/${SB_TAG}/sing-box-${SB_VER}-windows-amd64.zip" -o /tmp/sing-box-win.zip
+          go run ./scripts/package_portable.go \
+            -version "${{ steps.ver.outputs.tag }}" \
+            -exe dist/VeloxBooster.exe \
+            -bat scripts/run-as-admin.bat \
+            -readme README.md \
+            -singbox-zip /tmp/sing-box-win.zip \
+            -out-dir dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: "Velox Booster ${{ steps.ver.outputs.tag }} (Windows 解压即用版)"
+          body: |
+            ### Windows 解压即用指南
+            1. 下载 **`VeloxBooster-${{ steps.ver.outputs.tag }}-windows-amd64-portable.zip`**（已内置 `VeloxBooster.exe` 与官方 `sing-box.exe` 核心，无需额外配置）。
+            2. 解压到任意英文路径文件夹，双击 **`run-as-admin.bat`** 以管理员权限启动。
+            3. 在界面导入自备节点（VLESS / VMess / Trojan / SS / Hysteria2 / TUIC / SOCKS5），测试 UDP NAT 类型与全链路延迟后一键启动游戏加速！
+          files: |
+            dist/VeloxBooster-*-windows-amd64-portable.zip
+            dist/VeloxBooster-*-windows-amd64-lite.zip
+            dist/SHA256SUMS.txt

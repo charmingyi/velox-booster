@@ -1,0 +1,9 @@
+# Build outputs & runtime data
+dist/
+bin/
+data/
+*.exe
+*.zip
+*.tar.gz
+*.log
+.DS_Store

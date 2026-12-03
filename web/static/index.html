@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Velox Booster · Windows 自备节点游戏加速器 v1</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">V</div>
+        <div>
+          <div class="brand-name">VELOX BOOSTER</div>
+          <div class="brand-sub">WinTUN · 自备节点加速器 v1</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">⚡</span>
+          <span>加速总控台</span>
+        </button>
+        <button class="nav-item" data-tab="nodes">
+          <span class="nav-icon">🛰️</span>
+          <span>自备节点</span>
+          <span class="nav-badge" id="navNodeCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="lab">
+          <span class="nav-icon">🧪</span>
+          <span>NAT 与全链路测速</span>
+        </button>
+        <button class="nav-item" data-tab="splittunnel">
+          <span class="nav-icon">🔀</span>
+          <span>游戏分流引擎</span>
+        </button>
+        <button class="nav-item" data-tab="flows">
+          <span class="nav-icon">📡</span>
+          <span>实时连接流</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙️</span>
+          <span>内核与网络设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="env-pill" id="sidebarCorePill">
+          <span class="dot dot-warn"></span>
+          <span>内核检测中...</span>
+        </div>
+        <div class="env-pill" id="sidebarAdminPill">
+          <span class="dot dot-muted"></span>
+          <span>权限检测中...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Viewport -->
+    <main class="main-area">
+      <!-- Top Status Header -->
+      <header class="topbar">
+        <div>
+          <h1 class="page-title" id="pageTitle">加速总控台</h1>
+          <div class="page-subtitle" id="pageSubtitle">基于 WinTUN + sing-box 的低开销四层混合分流游戏加速引擎</div>
+        </div>
+        <div class="topbar-actions">
+          <div class="status-chip" id="topStatusChip">
+            <span class="dot dot-muted"></span>
+            <span id="topStatusText">未加速</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshAll">刷新状态</button>
+        </div>
+      </header>
+
+      <div id="toastContainer" class="toast-container"></div>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section class="tab-panel active" id="tab-dashboard">
+        <!-- Readiness Banner -->
+        <div class="alert-bar hidden" id="coreMissingBanner">
+          <div class="alert-text">
+            <strong>未检测到 sing-box 代理核心：</strong>
+            本机 NAT/直连测速可直接使用；启动 WinTUN 游戏加速或测试 VLESS/VMess/Trojan/SS/Hysteria2 节点需要 <code>sing-box</code> 核心。
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnDownloadCoreHero">一键下载官方 sing-box 内核</button>
+        </div>
+
+        <div class="alert-bar alert-warn hidden" id="adminWarnBanner">
+          <div class="alert-text">
+            <strong>当前非管理员权限：</strong>
+            Windows 下创建 WinTUN 虚拟网卡与写入分流路由表需要管理员权限，请右键 <code>run-as-admin.bat</code> 或以管理员身份运行本程序。
+          </div>
+        </div>
+
+        <!-- Hero Boost Card -->
+        <div class="hero-card">
+          <div class="hero-left">
+            <div class="hero-label">STEP 1 · 选择加速游戏与自备节点</div>
+            <div class="hero-selectors">
+              <div class="field">
+                <label>目标游戏分流配置</label>
+                <select id="dashProfileSelect"></select>
+              </div>
+              <div class="field">
+                <label>自备加速节点</label>
+                <select id="dashNodeSelect"></select>
+              </div>
+            </div>
+            <div class="hero-meta" id="dashProfileMeta">
+              选择游戏后可查看对应的混合分流规则（进程 + 目录 + CIDR 兜底 + CDN 防偷跑）。
+            </div>
+            <div class="hero-quick-actions">
+              <button class="btn btn-ghost btn-sm" data-goto="lab">🧪 测当前节点 NAT 与全链路延迟</button>
+              <button class="btn btn-ghost btn-sm" data-goto="splittunnel">🔀 编辑分流规则 / 模拟测试</button>
+              <button class="btn btn-ghost btn-sm" id="btnPreviewConfigDash">📄 预览编译配置</button>
+            </div>
+          </div>
+
+          <div class="hero-right">
+            <button class="boost-orb" id="btnToggleBoost">
+              <span class="boost-orb-ring"></span>
+              <span class="boost-orb-icon" id="boostOrbIcon">▶</span>
+              <span class="boost-orb-label" id="boostOrbLabel">启动加速</span>
+              <span class="boost-orb-sub" id="boostOrbSub">WinTUN 混合分流</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Telemetry Row -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">当前分流模式</div>
+            <div class="kpi-value" id="kpiSplitMode">混合智能</div>
+            <div class="kpi-sub" id="kpiSplitDetail">进程 + 目录 + CIDR + 防下载偷跑</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">节点最近全链路延迟</div>
+            <div class="kpi-value mono" id="kpiNodeLatency">-- ms</div>
+            <div class="kpi-sub" id="kpiNodeProto">尚未测速</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">节点 UDP NAT 类型</div>
+            <div class="kpi-value" id="kpiNodeNAT">未检测</div>
+            <div class="kpi-sub">支持 Full-Cone (NAT1) 检测</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">运行状态与时长</div>
+            <div class="kpi-value mono" id="kpiUptime">待机</div>
+            <div class="kpi-sub" id="kpiCoreVer">sing-box --</div>
+          </div>
+        </div>
+
+        <!-- Live Core Console -->
+        <div class="card">
+          <div class="card-header">
+            <h3>核心运行日志</h3>
+            <div class="card-actions">
+              <button class="btn btn-ghost btn-xs" id="btnRefreshLogs">刷新日志</button>
+            </div>
+          </div>
+          <pre class="console-box" id="coreLogsBox">等待启动游戏加速引擎...</pre>
+        </div>
+      </section>
+
+      <!-- TAB 2: NODES -->
+      <section class="tab-panel" id="tab-nodes">
+        <div class="grid-2">
+          <!-- Batch URI / Subscription Importer -->
+          <div class="card">
+            <div class="card-header">
+              <h3>导入自备节点 (URI / 批量 / 订阅)</h3>
+              <span class="tag tag-cyan">VLESS · VMess · Trojan · SS · Hy2 · TUIC · SOCKS5</span>
+            </div>
+            <div class="field">
+              <label>粘贴节点分享链接（支持多行或 Base64 订阅内容）</label>
+              <textarea id="importRawInput" rows="5" placeholder="例如：&#10;vless://uuid@jp.example.com:443?security=reality&flow=xtls-rprx-vision&pbk=...#东京游戏专线&#10;hy2://password@hk.example.com:8443?sni=hk.example.com#香港HY2&#10;socks5://user:pass@1.2.3.4:1080#自建SOCKS5"></textarea>
+            </div>
+            <div class="row-gap">
+              <div class="field flex-1">
+                <label>或者填入订阅链接 URL</label>
+                <input id="importSubUrl" type="text" placeholder="https://your-sub.example.com/..." />
+              </div>
+              <div class="field" style="width:150px">
+                <label>分组名称</label>
+                <input id="importGroup" type="text" placeholder="自建游戏服" value="自备节点" />
+              </div>
+            </div>
+            <div class="card-footer-actions">
+              <button class="btn btn-primary" id="btnImportNodes">解析并导入节点</button>
+            </div>
+          </div>
+
+          <!-- Manual Single Node Form -->
+          <div class="card">
+            <div class="card-header">
+              <h3>手动添加单个节点</h3>
+              <span class="tag">适合自建原生 SOCKS5 / SS / Hy2 / VLESS</span>
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label>节点备注</label>
+                <input id="mName" type="text" placeholder="东京 CN2 游戏节点" />
+              </div>
+              <div class="field">
+                <label>协议</label>
+                <select id="mProto">
+                  <option value="vless">VLESS (推荐 Vision/Reality)</option>
+                  <option value="hysteria2">Hysteria2 (QUIC 高抗丢包)</option>
+                  <option value="tuic">TUIC v5 (Native UDP)</option>
+                  <option value="shadowsocks">Shadowsocks (AEAD UDP)</option>
+                  <option value="trojan">Trojan</option>
+                  <option value="vmess">VMess</option>
+                  <option value="socks5">SOCKS5 (原生 UDP Associate)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>服务器地址 (IP 或域名)</label>
+                <input id="mServer" type="text" placeholder="1.2.3.4" />
+              </div>
+              <div class="field">
+                <label>端口</label>
+                <input id="mPort" type="number" value="443" />
+              </div>
+              <div class="field">
+                <label>UUID / 用户名</label>
+                <input id="mUUID" type="text" placeholder="VLESS/VMess/TUIC UUID 或 SOCKS5 用户名" />
+              </div>
+              <div class="field">
+                <label>密码 / 密钥</label>
+                <input id="mPass" type="text" placeholder="Trojan/SS/Hy2/SOCKS5 密码" />
+              </div>
+              <div class="field">
+                <label>加密方式 (仅 SS)</label>
+                <input id="mMethod" type="text" placeholder="aes-256-gcm / 2022-blake3-aes-128-gcm" />
+              </div>
+              <div class="field">
+                <label>SNI (可选)</label>
+                <input id="mSNI" type="text" placeholder="www.microsoft.com" />
+              </div>
+            </div>
+            <div class="card-footer-actions">
+              <label class="checkbox-inline"><input type="checkbox" id="mTLS" checked /> 启用 TLS</label>
+              <label class="checkbox-inline"><input type="checkbox" id="mInsecure" /> 跳过证书验证</label>
+              <button class="btn btn-secondary" id="btnAddManualNode">保存手动节点</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Node Table -->
+        <div class="card">
+          <div class="card-header">
+            <h3>已导入自备节点列表 (<span id="nodesTotalLabel">0</span>)</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>节点名称</th>
+                  <th>协议</th>
+                  <th>服务器地址</th>
+                  <th>最近全链路延迟</th>
+                  <th>UDP NAT 类型</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="nodesTableBody">
+                <tr><td colspan="6" class="empty-cell">暂无节点，请在上方粘贴自备节点 URI 或手动添加</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: NAT & E2E LATENCY LAB (REQUIREMENT 1) -->
+      <section class="tab-panel" id="tab-lab">
+        <!-- Section A: UDP NAT Type Tester -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>1. UDP NAT 类型深度测试 (RFC 3489 / RFC 5780 STUN)</h3>
+              <div class="card-desc">同时支持「本地宽带直连」与「经所选代理节点 (SOCKS5 UDP Associate)」真实 UDP 握手检测，精准识别 NAT1~NAT4 与 UDP 阻断</div>
+            </div>
+          </div>
+
+          <div class="toolbar-row">
+            <div class="field flex-1">
+              <label>待测自备节点</label>
+              <select id="labNodeSelect"></select>
+            </div>
+            <div class="field" style="width:240px">
+              <label>优先 STUN 服务器 (留空自动轮询)</label>
+              <input id="labStunInput" type="text" placeholder="stun.miwifi.com:3478" />
+            </div>
+            <div class="btn-group-end">
+              <button class="btn btn-secondary" id="btnTestNatDirect">测试本地直连 NAT</button>
+              <button class="btn btn-primary" id="btnTestNatProxy">测试所选节点 NAT</button>
+            </div>
+          </div>
+
+          <div class="grid-2 nat-compare-grid">
+            <div class="nat-card" id="natDirectCard">
+              <div class="nat-card-head">
+                <span class="tag">本地宽带直连 (Direct)</span>
+                <span class="nat-grade grade-none">--</span>
+              </div>
+              <div class="nat-title">尚未测试</div>
+              <div class="nat-meta">点击「测试本地直连 NAT」执行 RFC 3489 Test I / II / I' / III 四步探测</div>
+            </div>
+
+            <div class="nat-card" id="natProxyCard">
+              <div class="nat-card-head">
+                <span class="tag tag-cyan">经自备节点代理 (Proxy UDP)</span>
+                <span class="nat-grade grade-none">--</span>
+              </div>
+              <div class="nat-title">尚未测试</div>
+              <div class="nat-meta">通过临时独立 SOCKS5 UDP Associate 通道检测节点真实出口 NAT 类型，无需开启全局 TUN</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section B: Full-Chain End-to-End Game Server Latency -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>2. 到游戏服务器全链路延迟 / 抖动 / 丢包对比测试</h3>
+              <div class="card-desc">不只测“本地→节点”延迟，而是真实发起「本地 → 节点 → 游戏区服」全链路 TCP/UDP 探测，并自动拆解第一跳/第二跳耗时与直连收益对比</div>
+            </div>
+          </div>
+
+          <div class="toolbar-row">
+            <div class="field flex-1">
+              <label>游戏区服测试集</label>
+              <select id="labProfileSelect"></select>
+            </div>
+            <div class="field" style="width:110px">
+              <label>采样次数</label>
+              <input id="labSamples" type="number" min="2" max="15" value="4" />
+            </div>
+            <div class="btn-group-end">
+              <button class="btn btn-primary" id="btnRunE2E">开始全链路测速</button>
+            </div>
+          </div>
+
+          <!-- Custom Endpoint Row -->
+          <div class="custom-probe-bar">
+            <span class="muted-label">自定义目标测试：</span>
+            <input id="customHost" type="text" placeholder="游戏服务器 IP 或域名 (如 1.1.1.1)" />
+            <input id="customPort" type="number" placeholder="端口 (如 443 / 53)" style="width:110px" />
+            <select id="customProto" style="width:115px">
+              <option value="tcp">TCP 握手</option>
+              <option value="udp">UDP 探测</option>
+            </select>
+            <select id="customProbeKind" style="width:140px">
+              <option value="tcp">TCP Connect</option>
+              <option value="dns">UDP DNS Query</option>
+              <option value="stun">UDP STUN Ping</option>
+              <option value="a2s">Valve A2S_INFO</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" id="btnRunCustomE2E">测自定义目标</button>
+          </div>
+
+          <div class="table-wrap" style="margin-top:14px">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>区服 / 目标端点</th>
+                  <th>直连基准 (RTT / 抖动 / 丢包)</th>
+                  <th>全链路分解 (本地→节点 + 节点→游戏服)</th>
+                  <th>加速后全链路 (E2E)</th>
+                  <th>加速收益 & 结论</th>
+                </tr>
+              </thead>
+              <tbody id="latencyTableBody">
+                <tr><td colspan="5" class="empty-cell">选择游戏与节点后点击「开始全链路测速」，即可直观对比直连与节点全链路表现</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SPLIT-TUNNEL STUDIO (REQUIREMENT 2) -->
+      <section class="tab-panel" id="tab-splittunnel">
+        <!-- 4-Layer Architecture Overview Banner -->
+        <div class="card arch-card">
+          <div class="card-header">
+            <h3>游戏分流核心设计：四层混合智能分流引擎 (为什么比传统单一方案更稳？)</h3>
+            <span class="tag tag-emerald">反作弊安全 · 防 UDP 漏包 · 防下载偷跑 · 防 DNS 污染</span>
+          </div>
+          <div class="arch-grid">
+            <div class="arch-step">
+              <div class="arch-num">L0</div>
+              <div class="arch-title">WinTUN + 防环路保护</div>
+              <p>采用 WireGuard 官方 WHQL 签名 WinTUN 虚拟网卡（不注入游戏进程，兼容 Vanguard/EAC/BE），强制放行内网与代理节点自身 IP。</p>
+            </div>
+            <div class="arch-step">
+              <div class="arch-num">L1</div>
+              <div class="arch-title">CDN 下载防偷跑层</div>
+              <p>通过 SNI 嗅探 + 排除进程白名单，自动将 Steam/Epic/暴雪/EA 百 G 更新包与下载客户端直连本地宽带，避免耗尽自建 VPS 流量。</p>
+            </div>
+            <div class="arch-step">
+              <div class="arch-num">L2</div>
+              <div class="arch-title">进程 + 目录树匹配</div>
+              <p>同时匹配 <code>process_name</code> 与 <code>process_path_regex</code>（整目录正则），一次性覆盖主程序、子进程、语音模块与反作弊辅助。</p>
+            </div>
+            <div class="arch-step">
+              <div class="arch-num">L3</div>
+              <div class="arch-title">CIDR 兜底 + 分流 DNS</div>
+              <p>叠加 Netch/SSTap 游戏服 IP-CIDR 规则兜底短生命周期 UDP Socket 竞态漏匹配问题，并配合国内/海外分流 DNS 消除绕路与污染。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2-uneven">
+          <!-- Left: Game Profile Editor -->
+          <div class="card">
+            <div class="card-header">
+              <h3>游戏分流配置编辑器</h3>
+              <div class="card-actions">
+                <select id="stProfileSelect" style="width:200px"></select>
+                <button class="btn btn-ghost btn-xs" id="btnNewProfile">+ 新建自定义游戏</button>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="field">
+                <label>游戏名称</label>
+                <input id="pName" type="text" />
+              </div>
+              <div class="field">
+                <label>分流模式</label>
+                <select id="pSplitMode">
+                  <option value="hybrid">混合智能模式 [推荐: 进程+目录+CIDR兜底]</option>
+                  <option value="process">纯进程模式 (类 Netch 进程模式)</option>
+                  <option value="cidr">纯 IP 段模式 (类 SSTap / Netch 规则)</option>
+                  <option value="global">全局 TUN 模式 (可选绕过国内)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toggle-strip">
+              <label class="checkbox-inline"><input type="checkbox" id="pBypassCDN" /> 自动绕过 Steam/Epic/EA 下载 CDN (防偷跑)</label>
+              <label class="checkbox-inline"><input type="checkbox" id="pBypassDomestic" /> 国内常见域名直连 & 本地 DNS 解析</label>
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label>加速进程名 (每行一个，如 r5apex.exe)</label>
+                <div class="mini-btns">
+                  <button class="btn btn-ghost btn-xs" id="btnScanProcs">🔍 扫描运行中进程</button>
+                  <button class="btn btn-ghost btn-xs" id="btnScanGames">🎮 扫描已安装游戏</button>
+                </div>
+              </div>
+              <textarea id="pProcs" rows="3" class="mono-input"></textarea>
+            </div>
+
+            <div class="field">
+              <label>游戏安装目录正则 (覆盖子进程，如 <code>(?i)\\Apex Legends\\.*\.exe$</code>)</label>
+              <textarea id="pPathRegex" rows="2" class="mono-input"></textarea>
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                <label>游戏服务器 IP-CIDR 规则 (支持导入 Netch .txt / SSTap .rules)</label>
+                <button class="btn btn-ghost btn-xs" id="btnOpenRuleImport">📥 导入 Netch/SSTap 规则</button>
+              </div>
+              <textarea id="pCIDRs" rows="4" class="mono-input"></textarea>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="field">
+                <label>游戏域名后缀 (走远程防污染 DNS)</label>
+                <textarea id="pDomains" rows="3" class="mono-input"></textarea>
+              </div>
+              <div class="field">
+                <label>排除直连进程 (如下载客户端 steam.exe)</label>
+                <textarea id="pExcludeProcs" rows="3" class="mono-input"></textarea>
+              </div>
+            </div>
+
+            <div class="card-footer-actions">
+              <button class="btn btn-primary" id="btnSaveProfile">保存游戏分流规则</button>
+              <button class="btn btn-ghost" id="btnPreviewConfigST">查看编译后的 sing-box JSON</button>
+              <button class="btn btn-danger-ghost" id="btnDeleteProfile">删除配置</button>
+            </div>
+          </div>
+
+          <!-- Right: Live Dry-Run Split-Tunnel Simulator -->
+          <div class="card">
+            <div class="card-header">
+              <h3>分流命中模拟器 (无需开加速即可验证规则)</h3>
+            </div>
+            <div class="preset-chips">
+              <span class="muted-label">一键场景：</span>
+              <button class="chip" data-sim="game-proc">游戏主进程</button>
+              <button class="chip" data-sim="udp-race">瞬态 UDP 无进程名</button>
+              <button class="chip" data-sim="steam-cdn">Steam 100G 更新 CDN</button>
+              <button class="chip" data-sim="wechat">微信/国内流量</button>
+              <button class="chip" data-sim="lan">局域网 192.168</button>
+            </div>
+
+            <div class="form-grid-2" style="margin-top:10px">
+              <div class="field">
+                <label>模拟进程名</label>
+                <input id="simProc" type="text" placeholder="r5apex.exe" value="r5apex.exe" />
+              </div>
+              <div class="field">
+                <label>模拟目标端口</label>
+                <input id="simPort" type="number" value="37015" />
+              </div>
+              <div class="field">
+                <label>模拟目标 IP</label>
+                <input id="simIP" type="text" placeholder="13.112.10.20" value="13.112.10.20" />
+              </div>
+              <div class="field">
+                <label>模拟目标域名 (可选)</label>
+                <input id="simDomain" type="text" placeholder="r5prod.stryder.respawn.com" />
+              </div>
+            </div>
+            <div class="field">
+              <label>模拟完整路径 (测试目录正则匹配)</label>
+              <input id="simPath" type="text" placeholder="D:\SteamLibrary\steamapps\common\Apex Legends\r5apex.exe" />
+            </div>
+            <button class="btn btn-primary btn-full" id="btnRunSim">运行四层分流命中测试</button>
+
+            <div class="sim-result-box" id="simResultBox">
+              <div class="sim-placeholder">点击上方按钮模拟一个游戏/下载/国内数据包，立即查看 Velox 哪一层规则命中以及走向 (PROXY / DIRECT)。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: LIVE FLOWS -->
+      <section class="tab-panel" id="tab-flows">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>实时分流连接监控 (sing-box Clash API)</h3>
+              <div class="card-desc">加速启动后可实时查看每个 TCP/UDP 连接的所属进程、目标地址、命中规则与出口（PROXY 代理 / DIRECT 直连）</div>
+            </div>
+            <div class="card-actions">
+              <span class="mono" id="flowTotals">↑ 0 B / ↓ 0 B</span>
+              <button class="btn btn-ghost btn-sm" id="btnRefreshFlows">立即刷新</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>协议</th>
+                  <th>进程</th>
+                  <th>目标地址</th>
+                  <th>命中分流规则</th>
+                  <th>路由出口</th>
+                  <th>流量 (↑ / ↓)</th>
+                </tr>
+              </thead>
+              <tbody id="flowsTableBody">
+                <tr><td colspan="6" class="empty-cell">加速引擎未启动，启动加速后此处将实时显示每个连接的真实分流走向</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: SETTINGS -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card">
+          <div class="card-header">
+            <h3>核心与 WinTUN 网络参数设置</h3>
+            <button class="btn btn-primary btn-sm" id="btnDownloadCoreSettings">一键下载 / 更新 sing-box 核心</button>
+          </div>
+          <div class="form-grid-2">
+            <div class="field">
+              <label>sing-box 可执行文件路径 (留空自动查找 bin/sing-box.exe)</label>
+              <input id="setSingBoxPath" type="text" placeholder="自动检测" />
+            </div>
+            <div class="field">
+              <label>WinTUN 虚拟网卡名称</label>
+              <input id="setTunName" type="text" />
+            </div>
+            <div class="field">
+              <label>WinTUN 网卡子网</label>
+              <input id="setTunAddr" type="text" />
+            </div>
+            <div class="field">
+              <label>WinTUN MTU (推荐 1400 防 UDP 分片丢包)</label>
+              <input id="setTunMTU" type="number" />
+            </div>
+            <div class="field">
+              <label>TUN 网络栈</label>
+              <select id="setTunStack">
+                <option value="mixed">mixed (推荐: 系统TCP + gVisor UDP)</option>
+                <option value="system">system (最高性能)</option>
+                <option value="gvisor">gvisor (高兼容性)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>本地探测/共享 SOCKS5 端口</label>
+              <input id="setSocksPort" type="number" />
+            </div>
+            <div class="field">
+              <label>国内直连 DNS (分流防绕路)</label>
+              <input id="setDirectDNS" type="text" />
+            </div>
+            <div class="field">
+              <label>海外游戏远程 DNS (走节点防污染)</label>
+              <input id="setRemoteDNS" type="text" />
+            </div>
+          </div>
+          <div class="field">
+            <label>RFC 3489/5780 STUN 测试服务器列表 (每行一个)</label>
+            <textarea id="setStunServers" rows="4" class="mono-input"></textarea>
+          </div>
+          <div class="toggle-strip">
+            <label class="checkbox-inline"><input type="checkbox" id="setFullCone" /> 启用 WinTUN 端点无关 NAT (<code>endpoint_independent_nat</code>，保障 NAT1 Full Cone)</label>
+            <label class="checkbox-inline"><input type="checkbox" id="setStrictRoute" /> 启用严格路由 (<code>strict_route</code>，仅全局强隔离时开启)</label>
+          </div>
+          <div class="card-footer-actions">
+            <button class="btn btn-primary" id="btnSaveSettings">保存设置</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal for Config Preview / Rule Import / Process Scanner -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modalTitle">标题</h3>
+        <button class="btn btn-ghost btn-xs" id="btnCloseModal">关闭</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
