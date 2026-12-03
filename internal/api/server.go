@@ -57,6 +57,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/nodes", s.handleListNodes)
 	s.mux.HandleFunc("POST /api/nodes/import", s.handleImportNodes)
 	s.mux.HandleFunc("POST /api/nodes/manual", s.handleManualNode)
+	s.mux.HandleFunc("PUT /api/nodes/{id}", s.handleUpdateNode)
 	s.mux.HandleFunc("DELETE /api/nodes/{id}", s.handleDeleteNode)
 
 	// Game Profiles & Split-Tunneling
@@ -179,7 +180,13 @@ func (s *Server) handlePreviewConfig(w http.ResponseWriter, r *http.Request) {
 			Reality:  true,
 		}
 	}
-	cfgJSON, err := splittunnel.CompileSingBoxJSON(node, profile, s.store.GetSettings())
+	var relayPtr *model.ProxyNode
+	if node.DetourNodeID != "" && node.DetourNodeID != node.ID {
+		if rn, ok := s.store.GetNode(node.DetourNodeID); ok {
+			relayPtr = &rn
+		}
+	}
+	cfgJSON, err := splittunnel.CompileSingBoxJSON(node, profile, s.store.GetSettings(), relayPtr)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -268,6 +275,53 @@ func (s *Server) handleManualNode(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"node":  added[0],
+		"nodes": s.store.ListNodes(),
+	})
+}
+
+func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	orig, ok := s.store.GetNode(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "节点不存在")
+		return
+	}
+	var patch struct {
+		Name              *string `json:"name"`
+		UDPOverTCP        *bool   `json:"udp_over_tcp"`
+		UDPOverTCPVersion *int    `json:"udp_over_tcp_version"`
+		UDPFragment       *bool   `json:"udp_fragment"`
+		DetourNodeID      *string `json:"detour_node_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if patch.Name != nil && strings.TrimSpace(*patch.Name) != "" {
+		orig.Name = strings.TrimSpace(*patch.Name)
+	}
+	if patch.UDPOverTCP != nil {
+		orig.UDPOverTCP = *patch.UDPOverTCP
+	}
+	if patch.UDPOverTCPVersion != nil {
+		orig.UDPOverTCPVersion = *patch.UDPOverTCPVersion
+	}
+	if patch.UDPFragment != nil {
+		orig.UDPFragment = *patch.UDPFragment
+	}
+	if patch.DetourNodeID != nil {
+		if *patch.DetourNodeID == id {
+			writeErr(w, http.StatusBadRequest, "前置中转节点不能指向自己")
+			return
+		}
+		orig.DetourNodeID = *patch.DetourNodeID
+	}
+	if err := s.store.UpdateNode(orig); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"node":  orig,
 		"nodes": s.store.ListNodes(),
 	})
 }
@@ -648,15 +702,29 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func enrichNATFailureAdvice(res *model.NATTestResult, node model.ProxyNode) {
-	joined := strings.ToLower(strings.Join(res.CoreLogs, "\n"))
+	// Filter out benign probe-socks readiness check EOF lines before checking for real errors.
+	var realLines []string
+	for _, line := range res.CoreLogs {
+		low := strings.ToLower(line)
+		if strings.Contains(low, "probe-socks]: connection closed: eof") {
+			continue
+		}
+		realLines = append(realLines, low)
+	}
+	joined := strings.Join(realLines, "\n")
+
 	if strings.Contains(joined, "unreachable") || strings.Contains(joined, "no route to host") || strings.Contains(joined, "unreachable network") {
 		res.GamingVerdict = "无法连接到代理节点服务器（常见于纯 IPv6 节点但本机无 IPv6）"
 		res.Advice = fmt.Sprintf("底层 sing-box 无法拨号到节点 %s:%d（network unreachable）。若这是纯 IPv6 入口节点（如仅含 AAAA 记录），手机 5G 可连通但无 IPv6 的 Windows 电脑/路由器会无法连接，请检查本机 IPv6 或更换 IPv4 入口节点。", node.Server, node.Port)
 		return
 	}
-	if strings.Contains(joined, "decrypt") || strings.Contains(joined, "invalid") || strings.Contains(joined, "eof") || strings.Contains(joined, "cipher") {
+	if strings.Contains(joined, "decrypt") || strings.Contains(joined, "cipher") || strings.Contains(joined, "bad key") || strings.Contains(joined, "authentication failed") {
 		res.GamingVerdict = "节点握手/加密校验异常"
 		res.Advice = "下方 sing-box 底层日志检测到握手或加密错误，请核对节点密码、加密方式或是否需要插件参数。"
+		return
+	}
+	if node.Protocol == model.ProtoShadowsocks && !node.UDPOverTCP && node.DetourNodeID == "" {
+		res.Advice = "若该节点 TCP 延迟很低但原生 UDP 不通，可点击「TCP转UDP / 链式中转」：① 开启 Shadowsocks UoT (UDP over TCP，需服务端支持)；② 或将此低延迟节点设为另一个支持 UDP 的 VLESS/Trojan/VMess 落地节点的「前置中转 (detour)」，全程走 TCP 转发实现 Full-Cone UDP！"
 	}
 }
 

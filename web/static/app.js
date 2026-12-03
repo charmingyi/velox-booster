@@ -247,15 +247,22 @@ function renderNodesTable() {
         : n.last_nat_type?.includes("Symmetric") || n.last_nat_type?.includes("Blocked")
         ? "tag-rose"
         : "";
+      const relayNode = n.detour_node_id ? state.nodes.find((x) => x.id === n.detour_node_id) : null;
+      const extraBadges = [
+        n.udp_over_tcp ? `<span class="tag tag-emerald" style="margin-left:4px">UoT v${n.udp_over_tcp_version === 1 ? 1 : 2}</span>` : "",
+        n.udp_fragment ? `<span class="tag" style="margin-left:4px">UDP分片</span>` : "",
+        relayNode ? `<span class="tag tag-amber" style="margin-left:4px">前置中转: ${esc(relayNode.name)}</span>` : "",
+      ].join("");
       return `
         <tr>
-          <td><strong>${esc(n.name)}</strong><div class="muted-label">${esc(n.group || "默认分组")}</div></td>
+          <td><strong>${esc(n.name)}</strong>${extraBadges}<div class="muted-label">${esc(n.group || "默认分组")}</div></td>
           <td><span class="tag tag-cyan">${esc(n.protocol.toUpperCase())}</span></td>
           <td class="mono">${esc(n.server)}:${n.port}</td>
           <td class="mono">${n.last_latency_ms ? `${n.last_latency_ms} ms` : "--"}</td>
           <td>${n.last_nat_type ? `<span class="tag ${natClass}">${esc(n.last_nat_type)}</span>` : '<span class="muted-label">未测</span>'}</td>
           <td>
             <div class="mini-btns">
+              <button class="btn btn-ghost btn-xs" onclick="openNodeUDPOptions('${esc(n.id)}')">TCP转UDP / 中转</button>
               <button class="btn btn-secondary btn-xs" onclick="quickProbeNode('${esc(n.id)}')">测 NAT & 延迟</button>
               <button class="btn btn-ghost btn-xs" onclick="selectNodeForDash('${esc(n.id)}')">选用</button>
               <button class="btn btn-danger-ghost btn-xs" onclick="deleteNode('${esc(n.id)}')">删除</button>
@@ -289,6 +296,94 @@ window.deleteNode = async (id) => {
   } catch (e) {
     toast(e.message, "err");
   }
+};
+
+window.openNodeUDPOptions = (id) => {
+  const n = state.nodes.find((x) => x.id === id);
+  if (!n) {
+    toast("请先选择一个节点", "err");
+    return;
+  }
+  const otherNodes = state.nodes.filter((x) => x.id !== id);
+  const relayOpts =
+    `<option value="">不使用前置中转（直连该节点）</option>` +
+    otherNodes
+      .map(
+        (x) =>
+          `<option value="${esc(x.id)}" ${n.detour_node_id === x.id ? "selected" : ""}>[${esc(x.protocol.toUpperCase())}] ${esc(x.name)} (${esc(x.server)}:${x.port})</option>`
+      )
+      .join("");
+
+  const isSS = n.protocol === "shadowsocks";
+  openModal(
+    `TCP 转 UDP 与链式中转设置 · ${n.name}`,
+    `
+      <div class="hero-meta" style="margin-top:0;margin-bottom:14px">
+        <strong>如何用低延迟 TCP 节点跑出 Full-Cone UDP？</strong><br/>
+        • <strong>方案 1（Shadowsocks UoT）</strong>：若本节点服务端运行 sing-box / 支持 UoT，开启下方 <code>UDP over TCP</code> 即可直接通过 TCP 隧道封装 UDP（零额外中转跳数）。<br/>
+        • <strong>方案 2（通用链式中转，100% 兼容）</strong>：给一个<strong>支持 UDP 的落地节点</strong>（推荐 <code>VLESS</code> / <code>Trojan</code> / <code>VMess</code>）选择你的<strong>低延迟节点（如 HKT LQV6）作为「前置中转」</strong>——本机到前置全程走 TCP，落地负责发出原生 Full-Cone UDP，彻底绕开本地 UDP 丢包！
+      </div>
+
+      ${isSS ? `
+      <div class="field">
+        <label class="checkbox-inline">
+          <input type="checkbox" id="optUoT" ${n.udp_over_tcp ? "checked" : ""} />
+          <strong>启用 Shadowsocks UDP over TCP (UoT)</strong>（将 UDP 封装进 TCP 隧道，需服务端支持）
+        </label>
+      </div>
+      <div class="field">
+        <label>UoT 协议版本</label>
+        <select id="optUoTVer">
+          <option value="2" ${n.udp_over_tcp_version !== 1 ? "selected" : ""}>Version 2（推荐，完整 Full-Cone / sing-box 默认）</option>
+          <option value="1" ${n.udp_over_tcp_version === 1 ? "selected" : ""}>Version 1（兼容旧版 UoT 服务端）</option>
+        </select>
+      </div>` : ""}
+
+      <div class="field">
+        <label class="checkbox-inline">
+          <input type="checkbox" id="optUDPFrag" ${n.udp_fragment ? "checked" : ""} />
+          启用出站 UDP 分片 (<code>udp_fragment</code>，部分特殊网卡/MTU 环境可尝试开启)
+        </label>
+      </div>
+
+      <div class="field" style="margin-top:12px">
+        <label>前置中转节点 (<code>detour</code> · 链式加速)</label>
+        <select id="optDetour">${relayOpts}</select>
+        <div class="muted-label" style="margin-top:4px">提示：要“用 A 的低延迟 TCP 转发 B 的 UDP”，请编辑 <strong>B（落地节点，如 VLESS/Trojan/VMess）</strong>，并在这里把前置中转设为 <strong>A（如 HKT LQV6）</strong>！</div>
+      </div>
+
+      <div class="card-footer-actions">
+        <button class="btn btn-primary" id="btnSaveNodeOpts">保存并立即测 NAT</button>
+        <button class="btn btn-ghost" id="btnSaveNodeOptsOnly">仅保存</button>
+      </div>
+    `
+  );
+
+  const saveOpts = async (andProbe) => {
+    const payload = {
+      udp_fragment: document.getElementById("optUDPFrag").checked,
+      detour_node_id: document.getElementById("optDetour").value,
+    };
+    if (isSS) {
+      payload.udp_over_tcp = document.getElementById("optUoT").checked;
+      payload.udp_over_tcp_version = parseInt(document.getElementById("optUoTVer").value, 10) || 2;
+    }
+    try {
+      await api(`/api/nodes/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+      toast("节点 TCP转UDP / 链式中转设置已保存");
+      closeModal();
+      await loadAll();
+      if (andProbe) {
+        document.getElementById("labNodeSelect").value = id;
+        switchTab("lab");
+        runNATTest("proxy");
+      }
+    } catch (e) {
+      toast("保存失败: " + e.message, "err");
+    }
+  };
+  document.getElementById("btnSaveNodeOpts").onclick = () => saveOpts(true);
+  document.getElementById("btnSaveNodeOptsOnly").onclick = () => saveOpts(false);
 };
 
 function renderLogs(logs) {
@@ -906,6 +1001,14 @@ function bindEvents() {
   };
 
   // NAT & E2E Lab
+  document.getElementById("btnLabNodeOptions").onclick = () => {
+    const nid = document.getElementById("labNodeSelect").value;
+    if (!nid) {
+      toast("请先在左侧下拉框选择一个自备节点", "err");
+      return;
+    }
+    openNodeUDPOptions(nid);
+  };
   document.getElementById("btnTestNatDirect").onclick = () => runNATTest("direct");
   document.getElementById("btnTestNatProxy").onclick = () => runNATTest("proxy");
   document.getElementById("btnRunE2E").onclick = () => runE2ELatency(null);

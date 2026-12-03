@@ -29,12 +29,15 @@ type ProxyNode struct {
 	CreatedAt  time.Time         `json:"created_at"`
 
 	// Auth / credentials
-	UUID       string `json:"uuid,omitempty"`
-	Password   string `json:"password,omitempty"`
-	Username   string `json:"username,omitempty"`
-	Method     string `json:"method,omitempty"` // Shadowsocks cipher
-	UDPOverTCP bool   `json:"udp_over_tcp,omitempty"` // Shadowsocks UoT (sing-box UDP over TCP)
-	Flow       string `json:"flow,omitempty"`   // VLESS xtls-rprx-vision
+	UUID              string `json:"uuid,omitempty"`
+	Password          string `json:"password,omitempty"`
+	Username          string `json:"username,omitempty"`
+	Method            string `json:"method,omitempty"`               // Shadowsocks cipher
+	UDPOverTCP        bool   `json:"udp_over_tcp,omitempty"`         // Shadowsocks UoT (sing-box UDP over TCP)
+	UDPOverTCPVersion int    `json:"udp_over_tcp_version,omitempty"` // 0/2 = v2 (default), 1 = v1
+	UDPFragment       bool   `json:"udp_fragment,omitempty"`         // Enable UDP fragmentation on outbound dialer
+	DetourNodeID      string `json:"detour_node_id,omitempty"`       // Optional front-end relay node ID (chained TCP->UDP)
+	Flow              string `json:"flow,omitempty"`                 // VLESS xtls-rprx-vision
 	AlterID  int    `json:"alter_id,omitempty"`
 	Security string `json:"security,omitempty"` // vmess cipher
 

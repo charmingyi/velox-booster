@@ -56,18 +56,50 @@ var DomesticCommonDomains = []string{
 }
 
 // CompileSingBoxConfig compiles a full Windows WinTUN + Hybrid Split-Tunnel sing-box 1.11+ config.
-func CompileSingBoxConfig(node model.ProxyNode, profile model.GameProfile, settings model.AppSettings) (map[string]any, error) {
-	proxyOutbound, err := buildOutbound(node)
+// Optional relayNode enables chained multi-hop acceleration (e.g., fast TCP front-end relay -> UDP-capable landing node).
+func CompileSingBoxConfig(node model.ProxyNode, profile model.GameProfile, settings model.AppSettings, relayNode ...*model.ProxyNode) (map[string]any, error) {
+	var relay *model.ProxyNode
+	if len(relayNode) > 0 && relayNode[0] != nil && relayNode[0].ID != node.ID {
+		relay = relayNode[0]
+	}
+
+	proxyOutbound, err := buildOutbound(node, "proxy")
 	if err != nil {
 		return nil, err
 	}
 
+	var outbounds []map[string]any
+	if relay != nil {
+		relayOutbound, err := buildOutbound(*relay, "relay")
+		if err != nil {
+			return nil, fmt.Errorf("compile relay node: %w", err)
+		}
+		proxyOutbound["detour"] = "relay"
+		outbounds = []map[string]any{
+			proxyOutbound,
+			relayOutbound,
+			{"type": "direct", "tag": "direct"},
+		}
+	} else {
+		outbounds = []map[string]any{
+			proxyOutbound,
+			{"type": "direct", "tag": "direct"},
+		}
+	}
+
 	// Build Split-DNS configuration
 	dnsRules := []map[string]any{}
+	var bypassDomains []string
 	if net.ParseIP(node.Server) == nil && node.Server != "" {
-		// Critical: always resolve proxy node domain via direct DNS to prevent DNS bootstrap deadlock.
+		bypassDomains = append(bypassDomains, node.Server)
+	}
+	if relay != nil && net.ParseIP(relay.Server) == nil && relay.Server != "" && relay.Server != node.Server {
+		bypassDomains = append(bypassDomains, relay.Server)
+	}
+	if len(bypassDomains) > 0 {
+		// Critical: always resolve proxy/relay node domains via direct DNS to prevent DNS bootstrap deadlock.
 		dnsRules = append(dnsRules, map[string]any{
-			"domain": []string{node.Server},
+			"domain": bypassDomains,
 			"server": "dns-direct",
 		})
 	}
@@ -112,21 +144,31 @@ func CompileSingBoxConfig(node model.ProxyNode, profile model.GameProfile, setti
 		},
 	}
 
-	// Explicit proxy node server bypass (prevents TUN loop)
-	if ip := net.ParseIP(node.Server); ip != nil {
-		cidr := ip.String() + "/32"
-		if ip.To4() == nil {
-			cidr = ip.String() + "/128"
+	// Explicit proxy & relay server bypass (prevents TUN loop)
+	for _, srv := range []string{node.Server, func() string {
+		if relay != nil {
+			return relay.Server
 		}
-		routeRules = append(routeRules, map[string]any{
-			"ip_cidr":  []string{cidr},
-			"outbound": "direct",
-		})
-	} else if node.Server != "" {
-		routeRules = append(routeRules, map[string]any{
-			"domain":   []string{node.Server},
-			"outbound": "direct",
-		})
+		return ""
+	}()} {
+		if srv == "" {
+			continue
+		}
+		if ip := net.ParseIP(srv); ip != nil {
+			cidr := ip.String() + "/32"
+			if ip.To4() == nil {
+				cidr = ip.String() + "/128"
+			}
+			routeRules = append(routeRules, map[string]any{
+				"ip_cidr":  []string{cidr},
+				"outbound": "direct",
+			})
+		} else {
+			routeRules = append(routeRules, map[string]any{
+				"domain":   []string{srv},
+				"outbound": "direct",
+			})
+		}
 	}
 
 	// Layer 1: CDN Download & Excluded Process Protection
@@ -255,10 +297,7 @@ func CompileSingBoxConfig(node model.ProxyNode, profile model.GameProfile, setti
 			"strategy": "prefer_ipv4",
 		},
 		"inbounds": inbounds,
-		"outbounds": []map[string]any{
-			proxyOutbound,
-			{"type": "direct", "tag": "direct"},
-		},
+		"outbounds": outbounds,
 		"route": map[string]any{
 			"rules":                   routeRules,
 			"final":                   finalOutbound,
@@ -275,12 +314,34 @@ func CompileSingBoxConfig(node model.ProxyNode, profile model.GameProfile, setti
 }
 
 // CompileEphemeralProbeConfig builds a lightweight zero-TUN sing-box config that exposes
-// a single local SOCKS5 inbound routed directly to the target node.
+// a single local SOCKS5 inbound routed directly to the target node (optionally via a relay detour node).
 // Includes dns-direct + default_domain_resolver so domain-based nodes resolve cleanly in sing-box 1.12–1.14+.
-func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[string]any, error) {
-	proxyOutbound, err := buildOutbound(node)
+func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int, relayNode ...*model.ProxyNode) (map[string]any, error) {
+	var relay *model.ProxyNode
+	if len(relayNode) > 0 && relayNode[0] != nil && relayNode[0].ID != node.ID {
+		relay = relayNode[0]
+	}
+	proxyOutbound, err := buildOutbound(node, "proxy")
 	if err != nil {
 		return nil, err
+	}
+	var outbounds []map[string]any
+	if relay != nil {
+		relayOutbound, err := buildOutbound(*relay, "relay")
+		if err != nil {
+			return nil, err
+		}
+		proxyOutbound["detour"] = "relay"
+		outbounds = []map[string]any{
+			proxyOutbound,
+			relayOutbound,
+			{"type": "direct", "tag": "direct"},
+		}
+	} else {
+		outbounds = []map[string]any{
+			proxyOutbound,
+			{"type": "direct", "tag": "direct"},
+		}
 	}
 	return map[string]any{
 		"log": map[string]any{
@@ -301,10 +362,7 @@ func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[stri
 				"listen_port": listenPort,
 			},
 		},
-		"outbounds": []map[string]any{
-			proxyOutbound,
-			{"type": "direct", "tag": "direct"},
-		},
+		"outbounds": outbounds,
 		"route": map[string]any{
 			"final":                   "proxy",
 			"default_domain_resolver": "dns-direct",
@@ -313,8 +371,8 @@ func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[stri
 }
 
 // CompileSingBoxJSON renders the compiled configuration as pretty-printed JSON.
-func CompileSingBoxJSON(node model.ProxyNode, profile model.GameProfile, settings model.AppSettings) (string, error) {
-	cfg, err := CompileSingBoxConfig(node, profile, settings)
+func CompileSingBoxJSON(node model.ProxyNode, profile model.GameProfile, settings model.AppSettings, relayNode ...*model.ProxyNode) (string, error) {
+	cfg, err := CompileSingBoxConfig(node, profile, settings, relayNode...)
 	if err != nil {
 		return "", err
 	}
@@ -325,9 +383,12 @@ func CompileSingBoxJSON(node model.ProxyNode, profile model.GameProfile, setting
 	return string(b), nil
 }
 
-func buildOutbound(node model.ProxyNode) (map[string]any, error) {
+func buildOutbound(node model.ProxyNode, tag string) (map[string]any, error) {
 	if node.Server == "" || node.Port <= 0 {
 		return nil, fmt.Errorf("invalid node server/port")
+	}
+	if tag == "" {
+		tag = "proxy"
 	}
 
 	var out map[string]any
@@ -335,7 +396,7 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 	case model.ProtoVLESS:
 		out = map[string]any{
 			"type":            "vless",
-			"tag":             "proxy",
+			"tag":             tag,
 			"server":          node.Server,
 			"server_port":     node.Port,
 			"uuid":            node.UUID,
@@ -349,7 +410,7 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 	case model.ProtoVMess:
 		out = map[string]any{
 			"type":            "vmess",
-			"tag":             "proxy",
+			"tag":             tag,
 			"server":          node.Server,
 			"server_port":     node.Port,
 			"uuid":            node.UUID,
@@ -362,7 +423,7 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 	case model.ProtoTrojan:
 		out = map[string]any{
 			"type":        "trojan",
-			"tag":         "proxy",
+			"tag":         tag,
 			"server":      node.Server,
 			"server_port": node.Port,
 			"password":    node.Password,
@@ -372,20 +433,27 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 	case model.ProtoShadowsocks:
 		out = map[string]any{
 			"type":        "shadowsocks",
-			"tag":         "proxy",
+			"tag":         tag,
 			"server":      node.Server,
 			"server_port": node.Port,
 			"method":      node.Method,
 			"password":    node.Password,
 		}
 		if node.UDPOverTCP {
-			out["udp_over_tcp"] = true
+			ver := node.UDPOverTCPVersion
+			if ver != 1 && ver != 2 {
+				ver = 2
+			}
+			out["udp_over_tcp"] = map[string]any{
+				"enabled": true,
+				"version": ver,
+			}
 		}
 
 	case model.ProtoHysteria2:
 		out = map[string]any{
 			"type":        "hysteria2",
-			"tag":         "proxy",
+			"tag":         tag,
 			"server":      node.Server,
 			"server_port": node.Port,
 			"password":    node.Password,
@@ -411,7 +479,7 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 	case model.ProtoTUIC:
 		out = map[string]any{
 			"type":               "tuic",
-			"tag":                "proxy",
+			"tag":                tag,
 			"server":             node.Server,
 			"server_port":        node.Port,
 			"uuid":               node.UUID,
@@ -429,7 +497,7 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 	case model.ProtoSOCKS5:
 		out = map[string]any{
 			"type":        "socks",
-			"tag":         "proxy",
+			"tag":         tag,
 			"server":      node.Server,
 			"server_port": node.Port,
 			"version":     "5",
@@ -441,6 +509,9 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 
 	default:
 		return nil, fmt.Errorf("unsupported protocol %q", node.Protocol)
+	}
+	if node.UDPFragment {
+		out["udp_fragment"] = true
 	}
 	return out, nil
 }

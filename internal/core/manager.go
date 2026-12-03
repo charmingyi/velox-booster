@@ -178,7 +178,13 @@ func (m *Manager) Start(nodeID, profileID string) error {
 	}
 
 	settings := m.store.GetSettings()
-	cfgJSON, err := splittunnel.CompileSingBoxJSON(node, profile, settings)
+	var relayPtr *model.ProxyNode
+	if node.DetourNodeID != "" && node.DetourNodeID != node.ID {
+		if rn, ok := m.store.GetNode(node.DetourNodeID); ok {
+			relayPtr = &rn
+		}
+	}
+	cfgJSON, err := splittunnel.CompileSingBoxJSON(node, profile, settings, relayPtr)
 	if err != nil {
 		m.mu.Unlock()
 		return fmt.Errorf("编译配置失败: %w", err)
@@ -273,8 +279,15 @@ func (m *Manager) streamLogs(r io.Reader) {
 func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNode) (*probe.Socks5Config, func() []string, func(), error) {
 	emptyLogs := func() []string { return nil }
 
-	// Fast path 1: If the node itself is a SOCKS5 node, connect directly!
-	if node.Protocol == model.ProtoSOCKS5 {
+	var relayPtr *model.ProxyNode
+	if node.DetourNodeID != "" && node.DetourNodeID != node.ID {
+		if rn, ok := m.store.GetNode(node.DetourNodeID); ok {
+			relayPtr = &rn
+		}
+	}
+
+	// Fast path 1: If the node itself is a direct (non-chained) SOCKS5 node, connect directly!
+	if node.Protocol == model.ProtoSOCKS5 && relayPtr == nil {
 		return &probe.Socks5Config{
 			Address:  fmt.Sprintf("%s:%d", node.Server, node.Port),
 			Username: node.Username,
@@ -282,9 +295,13 @@ func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNo
 		}, emptyLogs, func() {}, nil
 	}
 
-	// Fast path 2: If the accelerator is already running with this exact node, reuse its local SOCKS5 inbound!
+	// Fast path 2: If the accelerator is already running with this exact node (and same UDP/chain settings), reuse its local SOCKS5 inbound!
 	m.mu.RLock()
-	if m.running && m.activeNode.ID == node.ID {
+	if m.running && m.activeNode.ID == node.ID &&
+		m.activeNode.UDPOverTCP == node.UDPOverTCP &&
+		m.activeNode.UDPOverTCPVersion == node.UDPOverTCPVersion &&
+		m.activeNode.UDPFragment == node.UDPFragment &&
+		m.activeNode.DetourNodeID == node.DetourNodeID {
 		port := m.store.GetSettings().LocalSocksPort
 		m.mu.RUnlock()
 		return &probe.Socks5Config{
@@ -310,7 +327,7 @@ func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNo
 		return nil, emptyLogs, func() {}, err
 	}
 
-	cfg, err := splittunnel.CompileEphemeralProbeConfig(node, port)
+	cfg, err := splittunnel.CompileEphemeralProbeConfig(node, port, relayPtr)
 	if err != nil {
 		return nil, emptyLogs, func() {}, err
 	}

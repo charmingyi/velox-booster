@@ -247,9 +247,10 @@ func parseShadowsocks(raw string) (model.ProxyNode, error) {
 	var method, password, hostPort string
 	if atIdx := strings.LastIndex(body, "@"); atIdx >= 0 {
 		// SIP002: base64(method:password)@host:port OR url-encoded/plain method:password@host:port
+		// Use PathUnescape (NOT QueryUnescape) so '+' inside base64 SS-2022 keys is never turned into space!
 		userPart := body[:atIdx]
 		hostPort = body[atIdx+1:]
-		if unesc, err := url.QueryUnescape(userPart); err == nil && strings.Contains(unesc, ":") {
+		if unesc, err := url.PathUnescape(userPart); err == nil && strings.Contains(unesc, ":") {
 			userPart = unesc
 		} else if !strings.Contains(userPart, ":") {
 			decoded, err := decodeBase64Flexible(userPart)
