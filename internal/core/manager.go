@@ -269,15 +269,17 @@ func (m *Manager) streamLogs(r io.Reader) {
 
 // AcquireNodeSocksTunnel prepares a local SOCKS5 endpoint routed to the given node
 // so NAT Type testing and E2E Latency probing can run through ANY imported node.
-// Returns (socksCfg, cleanupFunc, error).
-func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNode) (*probe.Socks5Config, func(), error) {
+// Returns (socksCfg, getProbeLogs, cleanupFunc, error).
+func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNode) (*probe.Socks5Config, func() []string, func(), error) {
+	emptyLogs := func() []string { return nil }
+
 	// Fast path 1: If the node itself is a SOCKS5 node, connect directly!
 	if node.Protocol == model.ProtoSOCKS5 {
 		return &probe.Socks5Config{
 			Address:  fmt.Sprintf("%s:%d", node.Server, node.Port),
 			Username: node.Username,
 			Password: node.Password,
-		}, func() {}, nil
+		}, emptyLogs, func() {}, nil
 	}
 
 	// Fast path 2: If the accelerator is already running with this exact node, reuse its local SOCKS5 inbound!
@@ -287,6 +289,12 @@ func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNo
 		m.mu.RUnlock()
 		return &probe.Socks5Config{
 			Address: fmt.Sprintf("127.0.0.1:%d", port),
+		}, func() []string {
+			all := m.Logs()
+			if len(all) > 15 {
+				return all[len(all)-15:]
+			}
+			return all
 		}, func() {}, nil
 	}
 	m.mu.RUnlock()
@@ -294,31 +302,65 @@ func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNo
 	// Otherwise, spin up an ephemeral zero-TUN sing-box instance on a free localhost port!
 	corePath := m.ResolveCorePath()
 	if _, err := os.Stat(corePath); err != nil {
-		return nil, func() {}, fmt.Errorf("测试 %s 节点需要 sing-box 核心，请先点击「一键下载内核」", strings.ToUpper(string(node.Protocol)))
+		return nil, emptyLogs, func() {}, fmt.Errorf("测试 %s 节点需要 sing-box 核心，请先点击「一键下载内核」", strings.ToUpper(string(node.Protocol)))
 	}
 
 	port, err := findFreeTCPPort()
 	if err != nil {
-		return nil, func() {}, err
+		return nil, emptyLogs, func() {}, err
 	}
 
 	cfg, err := splittunnel.CompileEphemeralProbeConfig(node, port)
 	if err != nil {
-		return nil, func() {}, err
+		return nil, emptyLogs, func() {}, err
 	}
 	b, _ := json.MarshalIndent(cfg, "", "  ")
 	tmpFile, err := os.CreateTemp("", "velox-probe-*.json")
 	if err != nil {
-		return nil, func() {}, err
+		return nil, emptyLogs, func() {}, err
 	}
 	tmpPath := tmpFile.Name()
 	_, _ = tmpFile.Write(b)
 	_ = tmpFile.Close()
 
 	cmd := exec.CommandContext(ctx, corePath, "run", "-c", tmpPath)
+	stdout, _ := cmd.StdoutPipe()
+	stderr, _ := cmd.StderrPipe()
+
+	var logMu sync.Mutex
+	var probeLogs []string
+	collect := func(r io.Reader) {
+		if r == nil {
+			return
+		}
+		sc := bufio.NewScanner(r)
+		for sc.Scan() {
+			line := strings.TrimSpace(ansiEscapeRe.ReplaceAllString(sc.Text(), ""))
+			if line == "" {
+				continue
+			}
+			logMu.Lock()
+			probeLogs = append(probeLogs, line)
+			if len(probeLogs) > 30 {
+				probeLogs = probeLogs[len(probeLogs)-30:]
+			}
+			logMu.Unlock()
+		}
+	}
+
 	if err := cmd.Start(); err != nil {
 		_ = os.Remove(tmpPath)
-		return nil, func() {}, fmt.Errorf("启动临时探测核心失败: %w", err)
+		return nil, emptyLogs, func() {}, fmt.Errorf("启动临时探测核心失败: %w", err)
+	}
+	go collect(stdout)
+	go collect(stderr)
+
+	getLogs := func() []string {
+		logMu.Lock()
+		defer logMu.Unlock()
+		out := make([]string, len(probeLogs))
+		copy(out, probeLogs)
+		return out
 	}
 
 	cleanup := func() {
@@ -343,11 +385,16 @@ func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNo
 		time.Sleep(100 * time.Millisecond)
 	}
 	if !ready {
+		logs := getLogs()
 		cleanup()
-		return nil, func() {}, errors.New("临时探测核心启动超时，请检查节点配置是否合法")
+		detail := "临时探测核心启动超时，请检查节点配置是否合法"
+		if len(logs) > 0 {
+			detail += ": " + logs[len(logs)-1]
+		}
+		return nil, emptyLogs, func() {}, errors.New(detail)
 	}
 
-	return &probe.Socks5Config{Address: addr}, cleanup, nil
+	return &probe.Socks5Config{Address: addr}, getLogs, cleanup, nil
 }
 
 // FetchClashConnections queries sing-box's Clash API /connections for live split-tunnel flow monitoring.

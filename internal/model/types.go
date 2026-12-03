@@ -167,6 +167,7 @@ type NATTestResult struct {
 	Advice            string          `json:"advice"`
 	DurationMs        int64           `json:"duration_ms"`
 	Steps             []STUNStepTrace `json:"steps"`
+	CoreLogs          []string        `json:"core_logs,omitempty"`
 	TestedAt          time.Time       `json:"tested_at"`
 	Error             string          `json:"error,omitempty"`
 }

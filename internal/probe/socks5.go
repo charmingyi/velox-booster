@@ -145,10 +145,17 @@ func NewSocks5UDPTransport(ctx context.Context, cfg Socks5Config) (*Socks5UDPTra
 	}
 
 	udpNet := "udp6"
+	var localBind *net.UDPAddr
 	if relayAddr.IP.To4() != nil {
 		udpNet = "udp4"
+		if relayAddr.IP.IsLoopback() {
+			// Explicitly bind 127.0.0.1 on Windows so Defender Firewall never blocks loopback UDP replies.
+			localBind = &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0}
+		}
+	} else if relayAddr.IP.IsLoopback() {
+		localBind = &net.UDPAddr{IP: net.IPv6loopback, Port: 0}
 	}
-	udpConn, err := net.ListenUDP(udpNet, nil)
+	udpConn, err := net.ListenUDP(udpNet, localBind)
 	if err != nil {
 		_ = ctrlConn.Close()
 		return nil, err

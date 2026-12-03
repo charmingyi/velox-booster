@@ -347,6 +347,10 @@ function renderNATCard(card, r) {
     )
     .join("");
 
+  const coreLogsHtml = (r.core_logs || []).length
+    ? `<details style="margin-top:10px"><summary class="muted-label" style="cursor:pointer">查看底层 sing-box 探测日志 (${r.core_logs.length} 条)</summary><pre class="console-box" style="margin-top:6px;max-height:150px">${esc(r.core_logs.join("\n"))}</pre></details>`
+    : "";
+
   card.innerHTML = `
     <div class="nat-card-head">
       <span class="tag ${r.mode === "proxy" ? "tag-cyan" : ""}">${r.mode === "proxy" ? `节点: ${esc(r.node_name)}` : "本地宽带直连 (Direct)"}</span>
@@ -362,6 +366,7 @@ function renderNATCard(card, r) {
     </div>
     ${r.advice ? `<div class="nat-advice">💡 ${esc(r.advice)}</div>` : ""}
     ${stepsHtml ? `<div class="stun-trace">${stepsHtml}</div>` : ""}
+    ${coreLogsHtml}
   `;
 }
 

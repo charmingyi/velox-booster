@@ -427,7 +427,7 @@ func (s *Server) handleProbeNAT(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, "未找到所选节点")
 			return
 		}
-		socksCfg, cleanup, err := s.manager.AcquireNodeSocksTunnel(ctx, node)
+		socksCfg, getLogs, cleanup, err := s.manager.AcquireNodeSocksTunnel(ctx, node)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -435,6 +435,10 @@ func (s *Server) handleProbeNAT(w http.ResponseWriter, r *http.Request) {
 		defer cleanup()
 
 		res := probe.RunNATTest(ctx, servers, socksCfg, node.ID, node.Name)
+		res.CoreLogs = getLogs()
+		if !res.UDPSupported {
+			enrichNATFailureAdvice(&res, node)
+		}
 		s.store.UpdateNodeProbe(node.ID, 0, string(res.NATType))
 		writeJSON(w, http.StatusOK, res)
 		return
@@ -496,7 +500,7 @@ func (s *Server) handleProbeLatency(w http.ResponseWriter, r *http.Request) {
 		}
 		nodePtr = &node
 		var err error
-		socksCfg, cleanup, err = s.manager.AcquireNodeSocksTunnel(ctx, node)
+		socksCfg, _, cleanup, err = s.manager.AcquireNodeSocksTunnel(ctx, node)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -617,6 +621,19 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(450 * time.Millisecond)
 		os.Exit(0)
 	}()
+}
+
+func enrichNATFailureAdvice(res *model.NATTestResult, node model.ProxyNode) {
+	joined := strings.ToLower(strings.Join(res.CoreLogs, "\n"))
+	if strings.Contains(joined, "unreachable") || strings.Contains(joined, "no route to host") || strings.Contains(joined, "unreachable network") {
+		res.GamingVerdict = "无法连接到代理节点服务器（常见于纯 IPv6 节点但本机无 IPv6）"
+		res.Advice = fmt.Sprintf("底层 sing-box 无法拨号到节点 %s:%d（network unreachable）。若这是纯 IPv6 入口节点（如仅含 AAAA 记录），手机 5G 可连通但无 IPv6 的 Windows 电脑/路由器会无法连接，请检查本机 IPv6 或更换 IPv4 入口节点。", node.Server, node.Port)
+		return
+	}
+	if strings.Contains(joined, "decrypt") || strings.Contains(joined, "invalid") || strings.Contains(joined, "eof") || strings.Contains(joined, "cipher") {
+		res.GamingVerdict = "节点握手/加密校验异常"
+		res.Advice = "下方 sing-box 底层日志检测到握手或加密错误，请核对节点密码、加密方式或是否需要插件参数。"
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -284,7 +284,7 @@ func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[stri
 	}
 	return map[string]any{
 		"log": map[string]any{
-			"level": "warn",
+			"level": "info",
 		},
 		"dns": map[string]any{
 			"servers": []map[string]any{
