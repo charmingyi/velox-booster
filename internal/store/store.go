@@ -40,7 +40,7 @@ func New(dataDir string) (*Store, error) {
 		s.settings.TunMTU = 1400
 	}
 	if s.settings.LocalSocksPort == 0 {
-		s.settings.LocalSocksPort = 10808
+		s.settings.LocalSocksPort = 17898
 	}
 	if s.settings.ClashAPIPort == 0 {
 		s.settings.ClashAPIPort = 19090
@@ -65,7 +65,18 @@ func New(dataDir string) (*Store, error) {
 
 	var savedProfiles []model.GameProfile
 	if err := s.loadJSON("profiles.json", &savedProfiles); err == nil && len(savedProfiles) > 0 {
+		// Merge any newly introduced built-in game profiles (e.g. Diablo IV added in v1.0.1)
+		existing := make(map[string]bool, len(savedProfiles))
+		for _, p := range savedProfiles {
+			existing[p.ID] = true
+		}
+		for _, def := range DefaultGameProfiles() {
+			if !existing[def.ID] {
+				savedProfiles = append(savedProfiles, def)
+			}
+		}
 		s.profiles = savedProfiles
+		_ = s.saveJSON("profiles.json", s.profiles)
 	} else {
 		_ = s.saveJSON("profiles.json", s.profiles)
 	}

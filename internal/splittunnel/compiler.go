@@ -239,7 +239,7 @@ func CompileSingBoxConfig(node model.ProxyNode, profile model.GameProfile, setti
 			"type":        "socks",
 			"tag":         "socks-in",
 			"listen":      "127.0.0.1",
-			"listen_port": defaultInt(settings.LocalSocksPort, 10808),
+			"listen_port": defaultInt(settings.LocalSocksPort, 17898),
 		},
 	}
 
@@ -276,7 +276,7 @@ func CompileSingBoxConfig(node model.ProxyNode, profile model.GameProfile, setti
 
 // CompileEphemeralProbeConfig builds a lightweight zero-TUN sing-box config that exposes
 // a single local SOCKS5 inbound routed directly to the target node.
-// Used for NAT Type testing and E2E latency measurement without requiring Admin/WinTUN.
+// Includes dns-direct + default_domain_resolver so domain-based nodes resolve cleanly in sing-box 1.12–1.14+.
 func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[string]any, error) {
 	proxyOutbound, err := buildOutbound(node)
 	if err != nil {
@@ -285,6 +285,13 @@ func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[stri
 	return map[string]any{
 		"log": map[string]any{
 			"level": "warn",
+		},
+		"dns": map[string]any{
+			"servers": []map[string]any{
+				buildDNSServer("dns-direct", "223.5.5.5", "223.5.5.5", "", ""),
+			},
+			"final":    "dns-direct",
+			"strategy": "prefer_ipv4",
 		},
 		"inbounds": []map[string]any{
 			{
@@ -299,7 +306,8 @@ func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[stri
 			{"type": "direct", "tag": "direct"},
 		},
 		"route": map[string]any{
-			"final": "proxy",
+			"final":                   "proxy",
+			"default_domain_resolver": "dns-direct",
 		},
 	}, nil
 }

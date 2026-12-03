@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -135,11 +136,14 @@ func (m *Manager) Logs() []string {
 	return out
 }
 
+var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
+
 func (m *Manager) appendLog(line string) {
+	clean := ansiEscapeRe.ReplaceAllString(line, "")
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ts := time.Now().Format("15:04:05")
-	m.logs = append(m.logs, fmt.Sprintf("[%s] %s", ts, line))
+	m.logs = append(m.logs, fmt.Sprintf("[%s] %s", ts, clean))
 	if len(m.logs) > m.maxLogs {
 		m.logs = m.logs[len(m.logs)-m.maxLogs:]
 	}

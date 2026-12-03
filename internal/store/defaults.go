@@ -11,16 +11,16 @@ func DefaultSettings() model.AppSettings {
 		TunMTU:            1400, // Optimal MTU to prevent UDP fragmentation over encrypted tunnels
 		TunStack:          "mixed",
 		StrictRoute:       false, // Keep false so local split-tunnel bypass works cleanly on Windows
-		LocalSocksPort:    10808,
+		LocalSocksPort:    17898, // Avoid colliding with v2rayN (10808) or Clash (7890)
 		ClashAPIPort:      19090,
 		DirectDNS:         "223.5.5.5",
 		RemoteDNS:         "https://1.1.1.1/dns-query",
 		STUNServers: []string{
 			"stun.miwifi.com:3478",
 			"stun.qq.com:3478",
-			"stun.syncthing.net:3478",
 			"stun.hot-chilli.net:3478",
 			"stun.sipgate.net:3478",
+			"stun.nextcloud.com:3478",
 		},
 		SelectedProfileID: "apex-legends",
 		EnableFakeIP:      false,
@@ -193,6 +193,44 @@ func DefaultGameProfiles() []model.GameProfile {
 				{ID: "pubg-jp", Region: "日本 Tokyo", Name: "AWS ap-northeast-1 (Tokyo)", Host: "ec2.ap-northeast-1.amazonaws.com", Port: 443, Protocol: "tcp", Probe: "tcp"},
 				{ID: "pubg-sea", Region: "东南亚 Singapore", Name: "AWS ap-southeast-1 (Singapore)", Host: "ec2.ap-southeast-1.amazonaws.com", Port: 443, Protocol: "tcp", Probe: "tcp"},
 				{ID: "pubg-udp", Region: "UDP 链路", Name: "Quad9 UDP (9.9.9.9:53)", Host: "9.9.9.9", Port: 53, Protocol: "udp", Probe: "dns"},
+			},
+		},
+		{
+			ID:        "diablo4",
+			Name:      "Diablo IV (暗黑破坏神4)",
+			Category:  "ARPG",
+			Icon:      "🔥",
+			BuiltIn:   true,
+			SplitMode: model.SplitModeHybrid,
+			ProcessNames: []string{
+				"Diablo IV.exe",
+				"Battle.net.exe",
+			},
+			ProcessPathRegex: []string{
+				`(?i)\\Diablo IV\\.*\.exe$`,
+			},
+			GameCIDRs: []string{
+				"24.105.0.0/18",
+				"137.221.64.0/18",
+				"185.60.112.0/22",
+				"34.80.0.0/15",
+				"35.194.128.0/17",
+				"35.201.64.0/18",
+			},
+			GameDomains: []string{
+				"battle.net",
+				"blizzard.com",
+				"blz-contentstack.com",
+			},
+			GamePorts:         []int{1119, 3724, 6112, 6113},
+			BypassDownloadCDN: true,
+			BypassDomestic:    true,
+			Notes:             "暗黑4 核心联机以 TCP (443/6112) 为主，精准匹配 Steam/战网版 Diablo IV.exe 与亚服/美服暴雪及 GCP 游戏段，绕过补丁下载 CDN。",
+			TestServers: []model.GameEndpoint{
+				{ID: "d4-tw", Region: "台湾/亚服 GCP", Name: "GCP Asia-East1 / Blizzard TW", Host: "us.api.blizzard.com", Port: 443, Protocol: "tcp", Probe: "https"},
+				{ID: "d4-hk", Region: "香港 Hong Kong", Name: "AWS Hong Kong", Host: "ec2.ap-east-1.amazonaws.com", Port: 443, Protocol: "tcp", Probe: "https"},
+				{ID: "d4-jp", Region: "东京 Tokyo", Name: "AWS Tokyo", Host: "ec2.ap-northeast-1.amazonaws.com", Port: 443, Protocol: "tcp", Probe: "https"},
+				{ID: "d4-us", Region: "美西 US-West", Name: "AWS US-West", Host: "ec2.us-west-1.amazonaws.com", Port: 443, Protocol: "tcp", Probe: "https"},
 			},
 		},
 		{

@@ -606,7 +606,7 @@ function renderSettings() {
   document.getElementById("setTunAddr").value = s.tun_address || "172.19.0.1/30";
   document.getElementById("setTunMTU").value = s.tun_mtu || 1400;
   document.getElementById("setTunStack").value = s.tun_stack || "mixed";
-  document.getElementById("setSocksPort").value = s.local_socks_port || 10808;
+  document.getElementById("setSocksPort").value = s.local_socks_port || 17898;
   document.getElementById("setDirectDNS").value = s.direct_dns || "223.5.5.5";
   document.getElementById("setRemoteDNS").value = s.remote_dns || "https://1.1.1.1/dns-query";
   document.getElementById("setStunServers").value = (s.stun_servers || []).join("\n");
