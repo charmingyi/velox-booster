@@ -341,8 +341,8 @@ func (m *Manager) AcquireNodeSocksTunnel(ctx context.Context, node model.ProxyNo
 			}
 			logMu.Lock()
 			probeLogs = append(probeLogs, line)
-			if len(probeLogs) > 30 {
-				probeLogs = probeLogs[len(probeLogs)-30:]
+			if len(probeLogs) > 50 {
+				probeLogs = probeLogs[len(probeLogs)-50:]
 			}
 			logMu.Unlock()
 		}

@@ -435,6 +435,30 @@ func (s *Server) handleProbeNAT(w http.ResponseWriter, r *http.Request) {
 		defer cleanup()
 
 		res := probe.RunNATTest(ctx, servers, socksCfg, node.ID, node.Name)
+		if !res.UDPSupported {
+			// Run a quick TCP sanity check through the same SOCKS5 tunnel to distinguish
+			// "node unreachable / wrong password" from "TCP works, only UDP blocked".
+			tcpCtx, tcpCancel := context.WithTimeout(ctx, 4*time.Second)
+			conn, tcpRTT, tcpErr := probe.DialSocks5TCP(tcpCtx, *socksCfg, "1.1.1.1", 443)
+			tcpCancel()
+			if tcpErr == nil {
+				_ = conn.Close()
+				res.Steps = append(res.Steps, model.STUNStepTrace{
+					Step:      "TCP 连通对照检测 (验证节点密码/路由)",
+					Target:    "1.1.1.1:443",
+					Success:   true,
+					LatencyMs: tcpRTT.Milliseconds(),
+					Detail:    "经节点 TCP 连通正常！说明节点地址/密码/路由均正确，仅 UDP 数据包未收到回包（可能是家用路由器/光猫 IPv6 防火墙或宽带拦截了该端口 UDP，可切手机热点对比验证）",
+				})
+			} else {
+				res.Steps = append(res.Steps, model.STUNStepTrace{
+					Step:    "TCP 连通对照检测 (验证节点密码/路由)",
+					Target:  "1.1.1.1:443",
+					Success: false,
+					Detail:  fmt.Sprintf("经节点 TCP 也无法连通 (%v)！请检查节点密码/加密方式、插件参数或本机到节点的 IPv4/IPv6 连通性", tcpErr),
+				})
+			}
+		}
 		res.CoreLogs = getLogs()
 		if !res.UDPSupported {
 			enrichNATFailureAdvice(&res, node)

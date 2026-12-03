@@ -249,8 +249,10 @@ func extractWindowsUpdate(zipPath, newExePath, exeDir string) error {
 func spawnSwapAndRestart(exePath, newExePath string) error {
 	if runtime.GOOS == "windows" {
 		// On Windows, a running .exe cannot be overwritten directly.
-		// Launch a short detached .bat updater in TEMP that waits for exit, swaps the binary,
-		// relaunches VeloxBooster.exe (preserving current admin elevation), and deletes itself.
+		// Launch a short detached .bat updater in TEMP that terminates the old PID if needed,
+		// swaps the binary, relaunches VeloxBooster.exe with --no-browser (so the already-open
+		// app window reloads in-place without spawning a duplicate window!), and deletes itself.
+		pid := os.Getpid()
 		batFile, err := os.CreateTemp("", "velox-apply-update-*.bat")
 		if err != nil {
 			return err
@@ -258,16 +260,21 @@ func spawnSwapAndRestart(exePath, newExePath string) error {
 		batPath := batFile.Name()
 		script := fmt.Sprintf(
 			"@echo off\r\n"+
-				"timeout /t 2 /nobreak >nul\r\n"+
+				"timeout /t 1 /nobreak >nul\r\n"+
+				"taskkill /F /PID %d >nul 2>&1\r\n"+
+				"set /a tries=0\r\n"+
 				":retry\r\n"+
+				"set /a tries+=1\r\n"+
 				"move /y \"%s\" \"%s\" >nul 2>&1\r\n"+
 				"if errorlevel 1 (\r\n"+
-				"  timeout /t 1 /nobreak >nul\r\n"+
-				"  goto retry\r\n"+
+				"  if %%tries%% LSS 15 (\r\n"+
+				"    timeout /t 1 /nobreak >nul\r\n"+
+				"    goto retry\r\n"+
+				"  )\r\n"+
 				")\r\n"+
-				"start \"\" \"%s\"\r\n"+
+				"start \"\" \"%s\" --no-browser\r\n"+
 				"del \"%%~f0\"\r\n",
-			newExePath, exePath, exePath,
+			pid, newExePath, exePath, exePath,
 		)
 		_, _ = batFile.WriteString(script)
 		_ = batFile.Close()
@@ -280,7 +287,8 @@ func spawnSwapAndRestart(exePath, newExePath string) error {
 	if err := os.Rename(newExePath, exePath); err != nil {
 		return err
 	}
-	cmd := exec.Command(exePath, os.Args[1:]...)
+	args := append([]string{"--no-browser"}, os.Args[1:]...)
+	cmd := exec.Command(exePath, args...)
 	return cmd.Start()
 }
 

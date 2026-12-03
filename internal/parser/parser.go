@@ -235,26 +235,28 @@ func parseShadowsocks(raw string) (model.ProxyNode, error) {
 		name, _ = url.QueryUnescape(body[idx+1:])
 		body = body[:idx]
 	}
-	// Strip plugin query params if present
+	uot := false
 	if idx := strings.Index(body, "?"); idx >= 0 {
+		queryPart := body[idx+1:]
 		body = body[:idx]
+		if q, err := url.ParseQuery(queryPart); err == nil {
+			uot = parseBool(q.Get("uot")) || parseBool(q.Get("udp_over_tcp"))
+		}
 	}
 
 	var method, password, hostPort string
 	if atIdx := strings.LastIndex(body, "@"); atIdx >= 0 {
-		// SIP002: base64(method:password)@host:port OR plain method:password@host:port
+		// SIP002: base64(method:password)@host:port OR url-encoded/plain method:password@host:port
 		userPart := body[:atIdx]
 		hostPort = body[atIdx+1:]
-		if !strings.Contains(userPart, ":") {
+		if unesc, err := url.QueryUnescape(userPart); err == nil && strings.Contains(unesc, ":") {
+			userPart = unesc
+		} else if !strings.Contains(userPart, ":") {
 			decoded, err := decodeBase64Flexible(userPart)
 			if err != nil {
 				return model.ProxyNode{}, fmt.Errorf("invalid ss userinfo: %w", err)
 			}
 			userPart = decoded
-		} else {
-			if unesc, err := url.QueryUnescape(userPart); err == nil {
-				userPart = unesc
-			}
 		}
 		colon := strings.Index(userPart, ":")
 		if colon <= 0 {
@@ -292,12 +294,13 @@ func parseShadowsocks(raw string) (model.ProxyNode, error) {
 	}
 
 	return model.ProxyNode{
-		Name:     strings.TrimSpace(name),
-		Protocol: model.ProtoShadowsocks,
-		Server:   u.Hostname(),
-		Port:     port,
-		Method:   method,
-		Password: password,
+		Name:       strings.TrimSpace(name),
+		Protocol:   model.ProtoShadowsocks,
+		Server:     u.Hostname(),
+		Port:       port,
+		Method:     method,
+		Password:   password,
+		UDPOverTCP: uot,
 	}, nil
 }
 

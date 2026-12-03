@@ -284,7 +284,7 @@ func CompileEphemeralProbeConfig(node model.ProxyNode, listenPort int) (map[stri
 	}
 	return map[string]any{
 		"log": map[string]any{
-			"level": "info",
+			"level": "debug",
 		},
 		"dns": map[string]any{
 			"servers": []map[string]any{
@@ -377,6 +377,9 @@ func buildOutbound(node model.ProxyNode) (map[string]any, error) {
 			"server_port": node.Port,
 			"method":      node.Method,
 			"password":    node.Password,
+		}
+		if node.UDPOverTCP {
+			out["udp_over_tcp"] = true
 		}
 
 	case model.ProtoHysteria2:
