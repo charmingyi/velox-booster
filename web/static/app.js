@@ -3,6 +3,7 @@ const state = {
   nodes: [],
   profiles: [],
   settings: null,
+  updateInfo: null,
   activeTab: "dashboard",
   flowTimer: null,
 };
@@ -136,6 +137,12 @@ function renderStatus() {
   document.getElementById("kpiCoreVer").textContent = st.core_installed
     ? st.core_version || "sing-box 已安装"
     : "未安装 sing-box 内核";
+
+  if (st.app_version) {
+    document.getElementById("sidebarVersionText").textContent = `WinTUN · 自备节点加速器 ${st.app_version}`;
+    const curVerEl = document.getElementById("curAppVerLabel");
+    if (curVerEl) curVerEl.textContent = st.app_version;
+  }
 
   // Sidebar pills
   const corePill = document.getElementById("sidebarCorePill");
@@ -614,6 +621,138 @@ function renderSettings() {
   document.getElementById("setStrictRoute").checked = !!s.strict_route;
 }
 
+// --- IN-APP SELF-UPDATE ---
+async function checkForUpdate(silent = false) {
+  const topBtn = document.getElementById("btnTopCheckUpdate");
+  const setBtn = document.getElementById("btnCheckUpdateSettings");
+  if (!silent) {
+    topBtn.disabled = true;
+    setBtn.disabled = true;
+    setBtn.textContent = "检查中...";
+  }
+  try {
+    const info = await api("/api/update/check");
+    state.updateInfo = info;
+    renderUpdateInfo(info);
+    if (!silent) {
+      if (info.has_update) {
+        toast(`发现新版本 ${info.latest_version}！`);
+        openUpdateModal(info);
+      } else {
+        toast(`当前 ${info.current_version} 已是最新版本`);
+      }
+    }
+  } catch (e) {
+    if (!silent) {
+      toast("检查更新失败: " + e.message, "err");
+      document.getElementById("updateStatusBox").innerHTML =
+        `当前版本：<strong class="mono">${esc(state.status?.app_version || "--")}</strong> · <span style="color:#fda4af">检查更新失败：${esc(e.message)}（开启加速后会自动走代理通道重试）</span>`;
+    }
+  } finally {
+    topBtn.disabled = false;
+    setBtn.disabled = false;
+    setBtn.textContent = "检查更新";
+  }
+}
+
+function renderUpdateInfo(info) {
+  const topBtn = document.getElementById("btnTopCheckUpdate");
+  const applyBtn = document.getElementById("btnApplyUpdateSettings");
+  const box = document.getElementById("updateStatusBox");
+
+  if (info.has_update) {
+    topBtn.className = "btn btn-primary btn-sm";
+    topBtn.textContent = `⬆ 发现新版本 ${info.latest_version}`;
+    applyBtn.classList.remove("hidden");
+    const sizeMB = info.asset_size ? ` (${(info.asset_size / 1024 / 1024).toFixed(2)} MB)` : "";
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+        <span>当前版本：<strong class="mono">${esc(info.current_version)}</strong></span>
+        <span>→</span>
+        <span class="tag tag-emerald">最新版本 ${esc(info.latest_version)}${esc(sizeMB)}</span>
+        ${info.used_proxy ? '<span class="tag tag-cyan">经代理通道获取</span>' : ""}
+      </div>
+      <div style="white-space:pre-wrap;font-size:12px;color:#cbd5e1;max-height:140px;overflow-y:auto">${esc(info.release_notes || info.release_name)}</div>
+    `;
+  } else {
+    topBtn.className = "btn btn-ghost btn-sm";
+    topBtn.textContent = "检查更新";
+    applyBtn.classList.add("hidden");
+    box.innerHTML = `当前版本：<strong class="mono">${esc(info.current_version)}</strong> · <span class="tag tag-emerald">已是最新 (${esc(info.latest_version)})</span>`;
+  }
+}
+
+function openUpdateModal(info) {
+  const sizeMB = info.asset_size ? `${(info.asset_size / 1024 / 1024).toFixed(2)} MB` : "";
+  openModal(
+    `发现新版本 ${info.latest_version}`,
+    `
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <span class="tag">${esc(info.current_version)}</span>
+        <span>→</span>
+        <span class="tag tag-emerald">${esc(info.latest_version)}</span>
+        ${sizeMB ? `<span class="muted-label">增量升级包 ${esc(sizeMB)}（保留本地节点与 sing-box 内核）</span>` : ""}
+      </div>
+      <pre class="console-box" style="max-height:42vh;margin-bottom:14px">${esc(info.release_notes || info.release_name)}</pre>
+      <div id="modalUpdateProgress" class="muted-label" style="margin-bottom:10px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px">
+        <a class="btn btn-ghost btn-sm" href="${esc(info.release_url)}" target="_blank" rel="noopener">前往 GitHub 查看</a>
+        <button class="btn btn-primary btn-sm" id="btnModalApplyUpdate">立即下载并升级重启</button>
+      </div>
+    `
+  );
+  document.getElementById("btnModalApplyUpdate").onclick = (e) => applySelfUpdate(e.target);
+}
+
+async function applySelfUpdate(triggerBtn) {
+  const oldText = triggerBtn?.textContent || "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = "正在下载并校验 SHA256...";
+  }
+  const prog = document.getElementById("modalUpdateProgress");
+  if (prog) prog.textContent = "正在下载升级包并校验 SHA256，请勿关闭窗口...";
+
+  try {
+    const res = await api("/api/update/apply", { method: "POST" });
+    if (!res.restarting) {
+      toast(res.message || "已是最新版本");
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = oldText;
+      }
+      return;
+    }
+
+    const msg = `${res.message}${res.sha256_verified ? " (SHA256 校验通过)" : ""}，页面将在新版本就绪后自动刷新...`;
+    toast(msg);
+    if (prog) prog.textContent = msg;
+    document.getElementById("updateStatusBox").textContent = msg;
+
+    // Poll /api/status until the restarted upgraded executable comes back online
+    const targetVer = res.new_version;
+    const poll = setInterval(async () => {
+      try {
+        const st = await api("/api/status");
+        if (st && st.app_version) {
+          clearInterval(poll);
+          toast(`升级成功！当前已运行 ${st.app_version || targetVer}`);
+          setTimeout(() => window.location.reload(), 600);
+        }
+      } catch {
+        // Expected while old process exits and new exe starts up
+      }
+    }, 1200);
+  } catch (e) {
+    toast("升级失败: " + e.message, "err");
+    if (prog) prog.textContent = "升级失败: " + e.message;
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = oldText;
+    }
+  }
+}
+
 // --- MODAL HELPERS ---
 function openModal(title, html) {
   document.getElementById("modalTitle").textContent = title;
@@ -633,6 +772,15 @@ function bindEvents() {
     btn.addEventListener("click", () => switchTab(btn.dataset.goto));
   });
   document.getElementById("btnRefreshAll").onclick = loadAll;
+  document.getElementById("btnTopCheckUpdate").onclick = () => {
+    if (state.updateInfo?.has_update) {
+      openUpdateModal(state.updateInfo);
+    } else {
+      checkForUpdate(false);
+    }
+  };
+  document.getElementById("btnCheckUpdateSettings").onclick = () => checkForUpdate(false);
+  document.getElementById("btnApplyUpdateSettings").onclick = (e) => applySelfUpdate(e.target);
   document.getElementById("btnCloseModal").onclick = closeModal;
   document.getElementById("modalBackdrop").onclick = (e) => {
     if (e.target.id === "modalBackdrop") closeModal();
@@ -990,7 +1138,10 @@ window.applyDiscoveredGame = (g) => {
 
 // Boot
 bindEvents();
-loadAll();
+loadAll().then(() => {
+  // Quietly check GitHub Releases for newer versions on launch
+  setTimeout(() => checkForUpdate(true), 1200);
+});
 setInterval(() => {
   if (state.status?.running) {
     api("/api/status").then((st) => {

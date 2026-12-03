@@ -26,6 +26,7 @@ import (
 	"velox-booster/internal/probe"
 	"velox-booster/internal/splittunnel"
 	"velox-booster/internal/store"
+	"velox-booster/internal/version"
 )
 
 // Manager supervises the sing-box proxy core, logs, ephemeral probe tunnels,
@@ -105,6 +106,7 @@ func (m *Manager) Status() model.CoreStatus {
 	installed, ver := m.CoreVersion(corePath)
 
 	st := model.CoreStatus{
+		AppVersion:    version.Current,
 		Running:       m.running,
 		CoreInstalled: installed,
 		CoreVersion:   ver,

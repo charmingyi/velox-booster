@@ -14,7 +14,7 @@
         <div class="brand-mark">V</div>
         <div>
           <div class="brand-name">VELOX BOOSTER</div>
-          <div class="brand-sub">WinTUN · 自备节点加速器 v1</div>
+          <div class="brand-sub" id="sidebarVersionText">WinTUN · 自备节点加速器</div>
         </div>
       </div>
 
@@ -71,6 +71,7 @@
             <span class="dot dot-muted"></span>
             <span id="topStatusText">未加速</span>
           </div>
+          <button class="btn btn-ghost btn-sm" id="btnTopCheckUpdate">检查更新</button>
           <button class="btn btn-ghost btn-sm" id="btnRefreshAll">刷新状态</button>
         </div>
       </header>
@@ -567,6 +568,23 @@
 
       <!-- TAB 6: SETTINGS -->
       <section class="tab-panel" id="tab-settings">
+        <!-- Software Update Card -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>软件版本与在线自动升级</h3>
+              <div class="card-desc">从 GitHub Releases 自动检查新版本、校验 SHA256 并热替换重启（保留全部自备节点、游戏分流配置与 sing-box 内核）</div>
+            </div>
+            <div class="card-actions">
+              <button class="btn btn-ghost btn-sm" id="btnCheckUpdateSettings">检查更新</button>
+              <button class="btn btn-primary btn-sm hidden" id="btnApplyUpdateSettings">一键下载并升级重启</button>
+            </div>
+          </div>
+          <div id="updateStatusBox" class="hero-meta" style="margin-top:0">
+            当前版本：<strong class="mono" id="curAppVerLabel">--</strong> · 点击「检查更新」查询 GitHub 最新 Release。
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3>核心与 WinTUN 网络参数设置</h3>

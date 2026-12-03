@@ -222,6 +222,7 @@ type RuleSimResult struct {
 
 // CoreStatus describes the live accelerator daemon state.
 type CoreStatus struct {
+	AppVersion        string     `json:"app_version"`
 	Running           bool       `json:"running"`
 	CoreInstalled     bool       `json:"core_installed"`
 	CoreVersion       string     `json:"core_version,omitempty"`

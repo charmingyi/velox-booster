@@ -16,6 +16,7 @@ import (
 	"velox-booster/internal/core"
 	"velox-booster/internal/platform"
 	"velox-booster/internal/store"
+	"velox-booster/internal/version"
 	"velox-booster/web"
 )
 
@@ -57,7 +58,7 @@ func main() {
 	}
 
 	uiURL := fmt.Sprintf("http://%s", ln.Addr().String())
-	log.Printf("Velox Windows Game Accelerator v1.0 ready at %s (data: %s, admin: %v)", uiURL, dataDir, platform.IsAdmin())
+	log.Printf("Velox Windows Game Accelerator %s ready at %s (data: %s, admin: %v)", version.Current, uiURL, dataDir, platform.IsAdmin())
 
 	httpServer := &http.Server{
 		Handler:      srv.Handler(),

@@ -13,12 +13,14 @@ mkdir -p dist
 echo "==> Running unit tests..."
 "$GO_BIN" test -v ./...
 
-echo "==> Building Windows amd64 executable (VeloxBooster.exe)..."
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$GO_BIN" build -ldflags="-s -w" -o dist/VeloxBooster.exe .
+LDFLAGS="-s -w -X velox-booster/internal/version.Current=${VERSION}"
+
+echo "==> Building Windows amd64 executable (VeloxBooster.exe ${VERSION})..."
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$GO_BIN" build -ldflags="$LDFLAGS" -o dist/VeloxBooster.exe .
 cp scripts/run-as-admin.bat dist/run-as-admin.bat
 
 echo "==> Building Linux amd64 executable..."
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$GO_BIN" build -ldflags="-s -w" -o dist/velox-booster-linux-amd64 .
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$GO_BIN" build -ldflags="$LDFLAGS" -o dist/velox-booster-linux-amd64 .
 
 SB_ZIP="${SINGBOX_WIN_ZIP:-/tmp/sb-win.zip}"
 if [ -f "$SB_ZIP" ]; then

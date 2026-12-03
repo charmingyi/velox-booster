@@ -41,7 +41,7 @@ jobs:
       - name: Build Windows amd64 executable
         run: |
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/VeloxBooster.exe .
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w -X velox-booster/internal/version.Current=${{ steps.ver.outputs.tag }}" -o dist/VeloxBooster.exe .
 
       - name: Download official sing-box Windows amd64 core and package Portable + Lite ZIPs
         run: |

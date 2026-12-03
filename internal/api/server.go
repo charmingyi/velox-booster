@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"velox-booster/internal/probe"
 	"velox-booster/internal/splittunnel"
 	"velox-booster/internal/store"
+	"velox-booster/internal/updater"
 )
 
 type Server struct {
@@ -75,6 +77,10 @@ func (s *Server) registerRoutes() {
 	// Settings
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handleSaveSettings)
+
+	// In-App Self-Update
+	s.mux.HandleFunc("GET /api/update/check", s.handleUpdateCheck)
+	s.mux.HandleFunc("POST /api/update/apply", s.handleUpdateApply)
 
 	// Embedded Web UI
 	if s.staticFS != nil {
@@ -544,6 +550,73 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.store.GetSettings())
+}
+
+func (s *Server) activeLocalSocksAddr() string {
+	st := s.manager.Status()
+	if st.Running {
+		port := s.store.GetSettings().LocalSocksPort
+		if port > 0 {
+			return fmt.Sprintf("127.0.0.1:%d", port)
+		}
+	}
+	return ""
+}
+
+func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	info, err := updater.Check(ctx, s.activeLocalSocksAddr())
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 130*time.Second)
+	defer cancel()
+
+	socksAddr := s.activeLocalSocksAddr()
+	info, err := updater.Check(ctx, socksAddr)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if !info.HasUpdate {
+		writeJSON(w, http.StatusOK, updater.ApplyResult{
+			OK:         true,
+			NewVersion: info.CurrentVersion,
+			Restarting: false,
+			Message:    "当前已是最新版本 (" + info.CurrentVersion + ")",
+		})
+		return
+	}
+
+	res, triggerSwap, err := updater.DownloadAndStage(ctx, info, socksAddr)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Stop sing-box cleanly before exiting so WinTUN & files unlock cleanly on Windows.
+	_ = s.manager.Stop()
+	if err := triggerSwap(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "启动自动替换脚本失败: "+err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, res)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+
+	// Give the HTTP response a moment to reach the browser, then exit so the updater script swaps & relaunches.
+	go func() {
+		time.Sleep(450 * time.Millisecond)
+		os.Exit(0)
+	}()
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
